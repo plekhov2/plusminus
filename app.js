@@ -6,9 +6,9 @@ import { loadSettings, updateSettings } from './settings.js';
 import {
   getToken, setToken, clearToken, takeOAuthError, takeOAuthReturn, markOAuthReturn
 } from './auth.js';
-import { buildAuthUrl } from './config.js';
+import { buildAuthUrl, BOT_PROXY } from './config.js';
 import { syncStore } from './sync.js';
-import { exportToExcel, parseImportWorkbook, mergeImportedData } from './excel.js';
+import { exportToExcel, exportToBase64, parseImportWorkbook, mergeImportedData } from './excel.js';
 
 const $ = id => document.getElementById(id);
 
@@ -51,6 +51,10 @@ function toast(message, error = false, duration = 0) {
   el.classList.remove('hidden');
   if (toastTimer) clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.add('hidden'), duration || (error ? 7000 : 3200));
+}
+
+function canUseTelegramBot() {
+  return !!(state.tg && state.tg.initData && state.tg.initDataUnsafe && state.tg.initDataUnsafe.user);
 }
 
 function emptyState(text) {
@@ -426,6 +430,7 @@ function settingsPageHtml() {
   const connected = !!token;
   const last = state.settings.lastSync;
   const active = state.settings.theme;
+  const bot = canUseTelegramBot();
 
   return `
     <div class="page-header">
@@ -465,6 +470,12 @@ function settingsPageHtml() {
           <button type="button" class="btn primary" data-action="export-excel">Экспорт в Excel</button>
           <button type="button" class="btn secondary" data-action="import-excel">Импорт из Excel</button>
         </div>
+        ${bot ? `
+          <p class="hint">Через Telegram-бота: экспорт придёт файлом в чат с @PlusMinusFinBot. Для импорта отправьте .xlsx в этот чат и нажмите «Взять Excel из чата».</p>
+          <div class="button-row">
+            <button type="button" class="btn secondary" data-action="export-bot">Отправить Excel в чат</button>
+            <button type="button" class="btn secondary" data-action="import-bot">Взять Excel из чата</button>
+          </div>` : ''}
         <p class="hint">Импорт добавляет новые записи и обновляет совпадающие, текущие данные не удаляет. После импорта нажмите «Синхронизировать», чтобы отправить данные на Диск.</p>
       </section>
 
@@ -998,6 +1009,28 @@ function importResultText(result) {
   return parts.length ? 'Импортировано — ' + parts.join('; ') : 'Импорт завершён: новых данных нет';
 }
 
+function importFoundText(parsed) {
+  const found = [];
+  if (parsed.operations.length) found.push('операций: ' + parsed.operations.length);
+  if (parsed.savings.length) found.push('копилка: ' + parsed.savings.length);
+  if (parsed.recurring.length) found.push('платежей: ' + parsed.recurring.length);
+  if (parsed.plans.length) found.push('месяцев с планом: ' + parsed.plans.length);
+  return found.join(', ');
+}
+
+async function applyImportedWorkbook(parsed, sourceLabel) {
+  const ok = await confirmDialog(
+    'Импортировать данные ' + sourceLabel + '?\n\n' +
+    'Найдено: ' + importFoundText(parsed) + '.\n\n' +
+    'Новые записи добавятся к текущим, дубликаты будут пропущены.'
+  );
+  if (!ok) return false;
+  const result = mergeImportedData(state.store, parsed);
+  render();
+  toast(importResultText(result), false, 6000);
+  return true;
+}
+
 async function importExcelFile(file) {
   try {
     if (!file) return;
@@ -1005,22 +1038,71 @@ async function importExcelFile(file) {
     const buffer = await readFileBuffer(file);
     const workbook = XLSX.read(buffer, { type: 'array' });
     const parsed = parseImportWorkbook(workbook);
-    const found = [];
-    if (parsed.operations.length) found.push('операций: ' + parsed.operations.length);
-    if (parsed.savings.length) found.push('копилка: ' + parsed.savings.length);
-    if (parsed.recurring.length) found.push('платежей: ' + parsed.recurring.length);
-    if (parsed.plans.length) found.push('месяцев с планом: ' + parsed.plans.length);
-    const ok = await confirmDialog(
-      'Импортировать данные из файла «' + file.name + '»?\n\n' +
-      'Найдено: ' + found.join(', ') + '.\n\n' +
-      'Новые записи добавятся к текущим, дубликаты будут пропущены.'
-    );
-    if (!ok) return;
-    const result = mergeImportedData(state.store, parsed);
-    render();
-    toast(importResultText(result), false, 6000);
+    await applyImportedWorkbook(parsed, 'из файла «' + file.name + '»');
   } catch (e) {
     toast('Не удалось импортировать: ' + (e && e.message ? e.message : 'ошибка'), true);
+  }
+}
+
+async function botRequest(action, payload) {
+  let response;
+  try {
+    response = await fetch(BOT_PROXY + '?action=' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    throw new Error('Нет связи с облачной функцией');
+  }
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    // ответ может быть не JSON
+  }
+  if (!response.ok) throw new Error(data && data.error ? data.error : 'Ошибка сервера ' + response.status);
+  return data || {};
+}
+
+async function exportExcelToBot() {
+  if (!canUseTelegramBot()) {
+    toast('Откройте приложение через Telegram', true);
+    return;
+  }
+  try {
+    const { filename, base64 } = exportToBase64(state.store);
+    toast('Отправляю Excel в чат с ботом…', false, 6000);
+    const data = await botRequest('telegram-export', {
+      initData: state.tg.initData,
+      filename,
+      contentBase64: base64
+    });
+    if (!data.ok) throw new Error(data.error || 'Telegram не принял файл');
+    toast('Excel отправлен в чат с ботом', false, 6000);
+  } catch (e) {
+    toast('Не удалось отправить Excel: ' + (e && e.message ? e.message : 'ошибка'), true);
+  }
+}
+
+async function importExcelFromBot() {
+  if (!canUseTelegramBot()) {
+    toast('Откройте приложение через Telegram', true);
+    return;
+  }
+  try {
+    toast('Ищу Excel в чате с ботом…', false, 6000);
+    const data = await botRequest('telegram-import', { initData: state.tg.initData });
+    if (!data.ok || !data.contentBase64) throw new Error(data.error || 'Файл не получен');
+    if (typeof XLSX === 'undefined') throw new Error('Библиотека Excel не загрузилась');
+    const workbook = XLSX.read(data.contentBase64, { type: 'base64' });
+    const parsed = parseImportWorkbook(workbook);
+    await applyImportedWorkbook(
+      parsed,
+      'из чата с ботом' + (data.filename ? ' («' + data.filename + '»)' : '')
+    );
+  } catch (e) {
+    toast('Не удалось импортировать из чата: ' + (e && e.message ? e.message : 'ошибка'), true);
   }
 }
 
@@ -1093,6 +1175,12 @@ async function handleAction(action, el) {
       break;
     case 'import-excel':
       importExcel();
+      break;
+    case 'export-bot':
+      await exportExcelToBot();
+      break;
+    case 'import-bot':
+      await importExcelFromBot();
       break;
     case 'add-current':
       if (state.tab === 'savings') openSavingsEditor(null);
