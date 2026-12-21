@@ -987,12 +987,13 @@ async function probeNetwork(label, url, options, timeoutMs = 10000) {
 async function diagnoseNetwork() {
   const out = $('diagOut');
   if (!out) return;
-  const workerBase = UPLOAD_PROXY.replace(/\/upload$/, '');
+  const proxyBase = UPLOAD_PROXY.replace(/\?.*$/, '');
+  const healthUrl = proxyBase + '?action=health';
   const tg = state.tg;
   out.textContent = 'Проверяю… (может занять до 30 секунд)';
   const results = await Promise.all([
-    probeNetwork('worker no-cors', workerBase + '/health', { mode: 'no-cors' }, 30000),
-    probeNetwork('worker cors', workerBase + '/health', {}, 30000),
+    probeNetwork('function no-cors', healthUrl, { mode: 'no-cors' }, 30000),
+    probeNetwork('function cors', healthUrl, {}, 30000),
     probeNetwork('workers.dev root no-cors', 'https://workers.dev/', { mode: 'no-cors' }, 15000),
     probeNetwork('web.dev no-cors', 'https://web.dev/', { mode: 'no-cors' }, 10000),
     probeNetwork('letsencrypt no-cors', 'https://letsencrypt.org/', { mode: 'no-cors' }, 10000),
