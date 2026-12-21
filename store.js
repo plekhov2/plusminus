@@ -164,6 +164,13 @@ export class Store {
     try {
       this.data.updatedAt = now();
       localStorage.setItem(this.storageKey, JSON.stringify(this.data));
+      if (typeof this.onSave === 'function') {
+        try {
+          this.onSave();
+        } catch {
+          // автосинхронизация не должна ломать сохранение
+        }
+      }
       return true;
     } catch (e) {
       console.error('Не удалось сохранить локальные данные', e);
