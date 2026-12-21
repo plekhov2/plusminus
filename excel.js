@@ -465,13 +465,19 @@ function importRecurringSignature(item) {
 }
 
 function createImportCategoryResolver(store) {
-  const categories = categoryList(store.data).map(c => ({
+  const source = Array.isArray(store.data.categories) && store.data.categories.length > 0
+    ? store.data.categories
+    : categoryList(store.data);
+  const categories = source.map(c => ({
     code: String(c.code),
     name: String(c.name || c.code),
-    kind: Number(c.kind) === 1 ? 1 : 0
+    kind: Number(c.kind) === 1 ? 1 : 0,
+    updatedAt: Number(c.updatedAt || 0),
+    deleted: Number(c.deleted || 0) === 1 ? 1 : 0
   }));
   const byKindName = new Map();
   for (const c of categories) {
+    if (Number(c.deleted) === 1) continue;
     byKindName.set(String(c.kind) + '|' + importText(c.name).toLowerCase(), c.code);
   }
   const codes = new Set(categories.map(c => c.code));
@@ -486,7 +492,7 @@ function createImportCategoryResolver(store) {
     code = base;
     let suffix = 2;
     while (codes.has(code)) code = base + '_' + (suffix++);
-    categories.push({ code, name: n, kind });
+    categories.push({ code, name: n, kind, updatedAt: Date.now(), deleted: 0 });
     codes.add(code);
     byKindName.set(key, code);
     added++;
