@@ -78,7 +78,9 @@ export function normalizeData(input) {
     .map(c => ({
       code: String(c.code),
       name: String(c.name || c.code),
-      kind: num(c.kind, 0) === 1 ? 1 : 0
+      kind: num(c.kind, 0) === 1 ? 1 : 0,
+      updatedAt: num(c.updatedAt, 0),
+      deleted: num(c.deleted, 0) === 1 ? 1 : 0
     }));
 
   d.operations = d.operations
@@ -318,16 +320,34 @@ export class Store {
     if (!remote || typeof remote !== 'object') return;
     const r = normalizeData(clone(remote));
 
-    if ((!this.data.categories || this.data.categories.length === 0) && r.categories.length > 0) {
-      this.data.categories = clone(r.categories);
-    }
-
+    this.mergeCategories(r.categories);
     this.mergeById(this.data.operations, r.operations, 'id');
     this.mergeById(this.data.savings, r.savings, 'id');
     this.mergeById(this.data.plans, r.plans, 'month');
     this.mergeById(this.data.recurring, r.recurring, 'id');
     repairRecurring(this.data);
     this.save();
+  }
+
+  mergeCategories(remote) {
+    if (!Array.isArray(remote) || remote.length === 0) return;
+    if (!Array.isArray(this.data.categories)) this.data.categories = [];
+    if (this.data.categories.length === 0) {
+      this.data.categories = clone(remote);
+      return;
+    }
+    const indexes = new Map();
+    this.data.categories.forEach((item, i) => indexes.set(item.code, i));
+    for (const item of remote) {
+      if (!item || !item.code) continue;
+      const i = indexes.get(item.code);
+      if (i === undefined) {
+        this.data.categories.push(clone(item));
+        indexes.set(item.code, this.data.categories.length - 1);
+      } else if (Number(item.updatedAt || 0) > Number(this.data.categories[i].updatedAt || 0)) {
+        this.data.categories[i] = clone(item);
+      }
+    }
   }
 
   mergeById(local, remote, key) {
