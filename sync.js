@@ -1,4 +1,4 @@
-import { SYNC_PATH, UPLOAD_PROXY } from './config.js';
+import { SYNC_PATH, UPLOAD_PROXY, DOWNLOAD_PROXY } from './config.js';
 
 const API = 'https://cloud-api.yandex.net/v1/disk/resources';
 const TIMEOUT_MS = 45000;
@@ -60,6 +60,19 @@ async function apiJson(url, token, step) {
 }
 
 export async function downloadRemote(token) {
+  if (DOWNLOAD_PROXY) {
+    const resp = await fetchTimed(DOWNLOAD_PROXY, {
+      method: 'POST',
+      headers: authHeaders(token)
+    }, 'download proxy');
+    if (resp.status === 404) return null;
+    if (!resp.ok) {
+      const detail = await readError(resp);
+      throw new SyncError(resp.status, 'Не удалось скачать файл с Диска' + (detail ? ': ' + detail : ''));
+    }
+    return resp.text();
+  }
+
   const meta = await apiJson(API + '/download?path=' + encodeURIComponent(SYNC_PATH), token, 'download API');
   if (!meta) return null;
   if (!meta.href) throw new SyncError(0, 'Яндекс.Диск не вернул ссылку на скачивание');
