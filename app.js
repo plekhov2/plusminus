@@ -8,7 +8,7 @@ import {
 } from './auth.js';
 import { buildAuthUrl } from './config.js';
 import { syncStore } from './sync.js';
-import { exportToExcel } from './excel.js';
+import { exportToExcel, parseImportWorkbook, mergeImportedData } from './excel.js';
 
 const $ = id => document.getElementById(id);
 
@@ -43,14 +43,14 @@ function page() {
   return state.pageStack[state.pageStack.length - 1];
 }
 
-function toast(message, error = false) {
+function toast(message, error = false, duration = 0) {
   const el = $('toast');
   if (!el) return;
   el.textContent = message;
   el.classList.toggle('error', error);
   el.classList.remove('hidden');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), error ? 7000 : 3200);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), duration || (error ? 7000 : 3200));
 }
 
 function emptyState(text) {
@@ -459,9 +459,13 @@ function settingsPageHtml() {
       </section>
 
       <section class="card">
-        <h2>Экспорт</h2>
-        <p class="hint">Операции, месяцы, категории, недели, копилка и повторяющиеся платежи — в один файл Excel.</p>
-        <button type="button" class="btn primary" data-action="export-excel">Экспорт в Excel</button>
+        <h2>Экспорт и импорт</h2>
+        <p class="hint">Обмен данными через Excel. Импорт понимает файл, созданный этим приложением, а также экспорт Android/Windows-версии.</p>
+        <div class="button-row">
+          <button type="button" class="btn primary" data-action="export-excel">Экспорт в Excel</button>
+          <button type="button" class="btn secondary" data-action="import-excel">Импорт из Excel</button>
+        </div>
+        <p class="hint">Импорт добавляет новые записи и обновляет совпадающие, текущие данные не удаляет. После импорта нажмите «Синхронизировать», чтобы отправить данные на Диск.</p>
       </section>
 
       <button type="button" class="card row-card" data-action="open-recurring">
@@ -966,6 +970,80 @@ function exportExcel() {
   }
 }
 
+function readFileBuffer(file) {
+  if (file && typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать файл'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function importResultText(result) {
+  const parts = [];
+  if (result.operationsAdded || result.operationsUpdated) {
+    parts.push('операций: +' + result.operationsAdded + (result.operationsUpdated ? ', обновлено ' + result.operationsUpdated : ''));
+  }
+  if (result.savingsAdded || result.savingsUpdated) {
+    parts.push('копилка: +' + result.savingsAdded + (result.savingsUpdated ? ', обновлено ' + result.savingsUpdated : ''));
+  }
+  if (result.recurringAdded || result.recurringUpdated) {
+    parts.push('платежей: +' + result.recurringAdded + (result.recurringUpdated ? ', обновлено ' + result.recurringUpdated : ''));
+  }
+  if (result.plansUpdated) parts.push('планов: ' + result.plansUpdated);
+  if (result.categoriesAdded) parts.push('новых категорий: ' + result.categoriesAdded);
+  const skipped = result.operationsSkipped + result.savingsSkipped + result.recurringSkipped;
+  if (skipped) parts.push('дублей пропущено: ' + skipped);
+  return parts.length ? 'Импортировано — ' + parts.join('; ') : 'Импорт завершён: новых данных нет';
+}
+
+async function importExcelFile(file) {
+  try {
+    if (!file) return;
+    if (typeof XLSX === 'undefined') throw new Error('Библиотека Excel не загрузилась');
+    const buffer = await readFileBuffer(file);
+    const workbook = XLSX.read(buffer, { type: 'array' });
+    const parsed = parseImportWorkbook(workbook);
+    const found = [];
+    if (parsed.operations.length) found.push('операций: ' + parsed.operations.length);
+    if (parsed.savings.length) found.push('копилка: ' + parsed.savings.length);
+    if (parsed.recurring.length) found.push('платежей: ' + parsed.recurring.length);
+    if (parsed.plans.length) found.push('месяцев с планом: ' + parsed.plans.length);
+    const ok = await confirmDialog(
+      'Импортировать данные из файла «' + file.name + '»?\n\n' +
+      'Найдено: ' + found.join(', ') + '.\n\n' +
+      'Новые записи добавятся к текущим, дубликаты будут пропущены.'
+    );
+    if (!ok) return;
+    const result = mergeImportedData(state.store, parsed);
+    render();
+    toast(importResultText(result), false, 6000);
+  } catch (e) {
+    toast('Не удалось импортировать: ' + (e && e.message ? e.message : 'ошибка'), true);
+  }
+}
+
+function importExcel() {
+  if (typeof XLSX === 'undefined') {
+    toast('Библиотека Excel не загрузилась', true);
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel';
+  input.style.position = 'fixed';
+  input.style.left = '-10000px';
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    if (file) await importExcelFile(file);
+    input.remove();
+  });
+  input.addEventListener('cancel', () => input.remove());
+  document.body.appendChild(input);
+  input.click();
+}
+
 /* ------------------------------------------------------------------ */
 /*  Действия                                                           */
 /* ------------------------------------------------------------------ */
@@ -1012,6 +1090,9 @@ async function handleAction(action, el) {
       break;
     case 'export-excel':
       exportExcel();
+      break;
+    case 'import-excel':
+      importExcel();
       break;
     case 'add-current':
       if (state.tab === 'savings') openSavingsEditor(null);
