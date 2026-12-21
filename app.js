@@ -23,11 +23,13 @@ const state = {
   modal: null,
   syncing: false,
   lastError: '',
+  autoSyncSuppress: false,
   renderKey: '',
   pageKey: ''
 };
 
 let toastTimer = null;
+let autoSyncTimer = null;
 
 /* ------------------------------------------------------------------ */
 /*  Утилиты                                                            */
@@ -174,9 +176,24 @@ async function init() {
   const returned = takeOAuthReturn();
 
   render();
+  state.store.onSave = () => {
+    if (state.autoSyncSuppress) return;
+    scheduleAutoSync();
+  };
   if (returned && getToken()) {
     await performSync(true);
+  } else if (getToken()) {
+    scheduleAutoSync(800);
   }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && state.store && getToken()) {
+      scheduleAutoSync(1200);
+    }
+  });
+  window.addEventListener('online', () => {
+    if (state.store && getToken()) scheduleAutoSync(800);
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -464,6 +481,7 @@ function settingsPageHtml() {
           ${connected ? '<button type="button" class="btn ghost" data-action="logout-yandex">Отключить</button>' : ''}
         </div>
         <p class="hint">Приложение работает только с папкой приложения на Диске. Остальные файлы ему недоступны. Загрузка и скачивание идут через облачную функцию Яндекс Облака; данные хранятся только в вашем Яндекс.Диске.</p>
+        <p class="hint">Синхронизация сама запускается после изменений с небольшой задержкой и при открытии приложения. Кнопка «Синхронизировать» запускает её вручную.</p>
       </section>
 
       <section class="card">
@@ -1176,11 +1194,33 @@ function setSyncBusy(busy) {
   }
 }
 
-async function performSync(auto = false) {
+function scheduleAutoSync(delay = 2000) {
+  if (!state.store || !getToken()) return;
+  if (autoSyncTimer) clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(() => {
+    autoSyncTimer = null;
+    runAutoSync();
+  }, delay);
+}
+
+async function runAutoSync() {
+  if (!state.store || !getToken()) return;
+  if (state.syncing) {
+    scheduleAutoSync(1200);
+    return;
+  }
+  await performSync(true, true);
+}
+
+async function performSync(auto = false, silent = false) {
   if (state.syncing) return;
+  if (!silent && autoSyncTimer) {
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = null;
+  }
   const token = getToken();
   if (!token) {
-    if (!auto) {
+    if (!auto && !silent) {
       toast('Подключите Яндекс в настройках', true);
       openPage('settings');
     }
@@ -1188,23 +1228,31 @@ async function performSync(auto = false) {
   }
 
   setSyncBusy(true);
-  if (!auto) toast('Синхронизация…');
+  state.autoSyncSuppress = true;
+  if (!auto && !silent) toast('Синхронизация…');
   try {
     await syncStore(state.store, token, state.month);
     state.settings = updateSettings({ lastSync: Date.now() });
+    const hadError = !!state.lastError;
     state.lastError = '';
-    toast(auto ? 'Яндекс подключён, данные синхронизированы' : 'Синхронизировано');
+    if (!silent) {
+      toast(auto ? 'Яндекс подключён, данные синхронизированы' : 'Синхронизировано');
+    } else if (hadError) {
+      toast('Синхронизация восстановлена', false, 4000);
+    }
   } catch (e) {
     const status = e && e.status;
     const message = e && e.message ? e.message : 'Не удалось синхронизировать';
+    const wasError = !!state.lastError;
     state.lastError = message;
     if (status === 401 || status === 403) {
       clearToken();
       toast('Яндекс просит войти заново', true);
-    } else {
+    } else if (!silent || !wasError) {
       toast(message, true);
     }
   } finally {
+    state.autoSyncSuppress = false;
     setSyncBusy(false);
     render();
   }
