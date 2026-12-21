@@ -1,4 +1,4 @@
-import { SYNC_PATH } from './config.js';
+import { SYNC_PATH, UPLOAD_PROXY } from './config.js';
 
 const API = 'https://cloud-api.yandex.net/v1/disk/resources';
 const TIMEOUT_MS = 45000;
@@ -40,7 +40,7 @@ async function readError(resp) {
     if (!text) return '';
     try {
       const parsed = JSON.parse(text);
-      return parsed.message || parsed.description || text;
+      return parsed.message || parsed.description || parsed.error || text;
     } catch {
       return text;
     }
@@ -74,6 +74,19 @@ export async function downloadRemote(token) {
 }
 
 export async function uploadRemote(token, content) {
+  if (UPLOAD_PROXY) {
+    const resp = await fetchTimed(UPLOAD_PROXY, {
+      method: 'POST',
+      headers: authHeaders(token, { 'Content-Type': 'application/json' }),
+      body: content
+    }, 'upload proxy');
+    if (!resp.ok) {
+      const detail = await readError(resp);
+      throw new SyncError(resp.status, 'Не удалось загрузить файл на Диск' + (detail ? ': ' + detail : ''));
+    }
+    return;
+  }
+
   const meta = await apiJson(
     API + '/upload?path=' + encodeURIComponent(SYNC_PATH) + '&overwrite=true',
     token, 'upload API'
