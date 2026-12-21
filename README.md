@@ -22,6 +22,7 @@ Android- и Windows-версиях.
 - `js/` — логика дат, денег, хранилища, синхронизации и экспорта
 - `vendor/` — Telegram WebApp SDK и SheetJS (локально, без CDN)
 - `functions/plusminus-sync-proxy/index.js` — исходник облачной функции-прокси
+- `functions/telegram-relay/worker.js` — Cloudflare Worker-релей к Telegram Bot API
 
 ## Облачная функция-прокси
 
@@ -36,6 +37,10 @@ Android- и Windows-версиях.
   `TELEGRAM_BOT_TOKEN`. Токен бота не попадает в сайт и в репозиторий.
 - Действия `telegram-*` проверяют подпись `initData` Telegram и работают только
   от имени пользователя, открывшего Mini App.
+- Из Yandex Cloud Functions напрямую недоступен `api.telegram.org`, поэтому
+  запросы к Bot API идут через Cloudflare Worker-релей
+  `https://plusminus-sync.plekhov2.workers.dev/telegram`. Токен бота передаётся
+  в релей в заголовке `X-Telegram-Token` и не попадает в URL.
 
 ## Локальный запуск
 
@@ -132,6 +137,7 @@ Excel, изменить суммы или комментарии и импорт
 
 Токен и файл синхронизации проходят через вашу облачную функцию Яндекс Облака,
 которая не хранит их и не пишет их в логи. Далее запрос идёт в API Яндекс.Диска.
-Токен Telegram-бота хранится только в переменных окружения этой функции и не
-передаётся в Mini App. Встроенные скрипты Telegram WebApp и SheetJS лежат
+Токен Telegram-бота хранится в переменных окружения этой функции и передаётся
+через HTTPS в ваш Cloudflare Worker-релей; в Mini App и в репозиторий он не
+попадает. Встроенные скрипты Telegram WebApp и SheetJS лежат
 локально; сторонние CDN не используются.
