@@ -179,6 +179,15 @@ export function exportToExcel(store) {
   XLSX.writeFile(wb, 'PlusMinus-' + todayDate() + '.xlsx', { compression: true });
 }
 
+export function exportToBase64(store) {
+  if (typeof XLSX === 'undefined') throw new Error('Библиотека Excel не загрузилась');
+  const wb = buildWorkbook(store);
+  return {
+    filename: 'PlusMinus-' + todayDate() + '.xlsx',
+    base64: XLSX.write(wb, { bookType: 'xlsx', type: 'base64', compression: true })
+  };
+}
+
 /* ------------------------------------------------------------------ */
 /*  Импорт Excel                                                       */
 /* ------------------------------------------------------------------ */
