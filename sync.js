@@ -63,7 +63,7 @@ export async function downloadRemote(token) {
   if (DOWNLOAD_PROXY) {
     const resp = await fetchTimed(DOWNLOAD_PROXY, {
       method: 'POST',
-      headers: authHeaders(token)
+      headers: { 'X-Yandex-Token': token }
     }, 'download proxy');
     if (resp.status === 404) return null;
     if (!resp.ok) {
@@ -90,7 +90,7 @@ export async function uploadRemote(token, content) {
   if (UPLOAD_PROXY) {
     const resp = await fetchTimed(UPLOAD_PROXY, {
       method: 'POST',
-      headers: authHeaders(token, { 'Content-Type': 'application/json' }),
+      headers: { 'X-Yandex-Token': token, 'Content-Type': 'application/json' },
       body: content
     }, 'upload proxy');
     if (!resp.ok) {
