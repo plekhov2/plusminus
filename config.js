@@ -5,6 +5,7 @@ export const SYNC_PATH = 'app:/plusminus.json';
 // Загрузка в Яндекс.Диск из браузера блокируется API (Origin), поэтому
 // upload идёт через небольшой Worker, который делает серверный запрос.
 export const UPLOAD_PROXY = 'https://plusminus-sync.plekhov2.workers.dev/upload';
+export const DOWNLOAD_PROXY = 'https://plusminus-sync.plekhov2.workers.dev/download';
 
 export function buildAuthUrl() {
   const params = new URLSearchParams({
