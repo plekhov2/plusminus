@@ -1,6 +1,6 @@
 import * as D from './dates.js';
 import { formatMoney, formatSigned, parseAmount } from './money.js';
-import { categoryName, categoryColor, categoriesForKind, DEFAULT_CATEGORIES } from './categories.js';
+import { categoryName, categoryColor, categoriesForKind, DEFAULT_CATEGORIES, categoryList } from './categories.js';
 import { Store } from './store.js';
 import { loadSettings, updateSettings } from './settings.js';
 import {
@@ -196,7 +196,9 @@ function render() {
   } else {
     const oldScroll = state.pageKey === current ? overlay.scrollTop : 0;
     overlay.classList.remove('hidden');
-    overlay.innerHTML = current === 'settings' ? settingsPageHtml() : recurringPageHtml();
+    overlay.innerHTML = current === 'settings' ? settingsPageHtml()
+      : current === 'categories' ? categoriesPageHtml()
+      : recurringPageHtml();
     overlay.scrollTop = state.pageKey === current ? oldScroll : 0;
     state.pageKey = current;
   }
@@ -431,6 +433,7 @@ function settingsPageHtml() {
   const last = state.settings.lastSync;
   const active = state.settings.theme;
   const bot = canUseTelegramBot();
+  const categoriesCount = categoryList(state.store.data).length;
 
   return `
     <div class="page-header">
@@ -478,6 +481,14 @@ function settingsPageHtml() {
           </div>` : ''}
         <p class="hint">Импорт добавляет новые записи и обновляет совпадающие, текущие данные не удаляет. После импорта нажмите «Синхронизировать», чтобы отправить данные на Диск.</p>
       </section>
+
+      <button type="button" class="card row-card" data-action="open-categories">
+        <span>
+          <b>Категории</b>
+          <span class="muted small">${categoriesCount} · редактировать, добавлять и удалять</span>
+        </span>
+        <span class="chevron">›</span>
+      </button>
 
       <button type="button" class="card row-card" data-action="open-recurring">
         <span>
@@ -529,6 +540,259 @@ function recurringPageHtml() {
       <button type="button" class="btn primary full" data-action="add-recurring">＋ Добавить платёж</button>
       <p class="hint">Уже созданные операции можно редактировать в разделе «Операции». Изменение шаблона влияет на будущие месяцы.</p>
     </div>`;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Категории                                                          */
+/* ------------------------------------------------------------------ */
+
+function categoryUsage(code) {
+  const data = state.store.data;
+  return {
+    operations: (data.operations || []).filter(o => o.category === code && o.deleted === 0).length,
+    recurring: (data.recurring || []).filter(r => r.category === code && r.deleted === 0).length
+  };
+}
+
+function isFallbackCategory(code) {
+  return code === 'other_exp' || code === 'other_income';
+}
+
+function fallbackCategoryName(kind) {
+  const code = kind === 1 ? 'other_income' : 'other_exp';
+  const found = categoryList(state.store.data).find(c => c.code === code);
+  return found ? found.name : (kind === 1 ? 'Прочий доход' : 'Прочие расходы');
+}
+
+function ensureFallbackCategory(kind) {
+  const data = state.store.data;
+  if (!Array.isArray(data.categories)) data.categories = [];
+  const normalizedKind = kind === 1 ? 1 : 0;
+  const code = normalizedKind === 1 ? 'other_income' : 'other_exp';
+  let category = data.categories.find(c => c.code === code);
+  const now = Date.now();
+  if (!category) {
+    category = {
+      code,
+      name: normalizedKind === 1 ? 'Прочий доход' : 'Прочие расходы',
+      kind: normalizedKind,
+      updatedAt: now,
+      deleted: 0
+    };
+    data.categories.push(category);
+  } else {
+    if (Number(category.deleted) === 1) {
+      category.deleted = 0;
+      category.updatedAt = now;
+    }
+    if (Number(category.kind) !== normalizedKind) {
+      category.kind = normalizedKind;
+      category.updatedAt = now;
+    }
+  }
+  return category;
+}
+
+function newCategoryCode() {
+  const used = new Set((state.store.data.categories || []).map(c => c.code));
+  let code;
+  do {
+    code = 'cat_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  } while (used.has(code));
+  return code;
+}
+
+function categoryKindChips(kind, locked = false) {
+  const style = locked ? ' style="opacity:.5;cursor:default"' : '';
+  return `
+    <div class="chips">
+      <button type="button" class="chip ${kind === 0 ? 'active' : ''}" data-action="category-kind" data-kind="0"${locked ? ' disabled' : ''}${style}>Расход</button>
+      <button type="button" class="chip ${kind === 1 ? 'active' : ''}" data-action="category-kind" data-kind="1"${locked ? ' disabled' : ''}${style}>Доход</button>
+    </div>`;
+}
+
+function categoryKindLocked(editor) {
+  return !!(editor && (editor.fallback || (editor.usage && editor.usage.operations + editor.usage.recurring > 0)));
+}
+
+function categoriesPageHtml() {
+  const cats = categoryList(state.store.data);
+  const rows = kind => {
+    const list = cats.filter(c => Number(c.kind) === kind);
+    if (!list.length) return '<div class="empty-inline">Нет категорий</div>';
+    return list.map(c => `
+      <button type="button" class="op-row" data-action="edit-category" data-code="${esc(c.code)}">
+        <span class="cat-dot" style="background:${categoryColor(c.code)}"></span>
+        <span class="op-main">
+          <span class="op-title">${esc(c.name)}</span>
+          ${isFallbackCategory(c.code) ? '<span class="muted small">базовая</span>' : ''}
+        </span>
+        <span class="chevron">›</span>
+      </button>`).join('');
+  };
+
+  return `
+    <div class="page-header">
+      <button type="button" class="icon-btn small" data-action="back" aria-label="Назад">‹</button>
+      <h1>Категории</h1>
+    </div>
+    <div class="page-content">
+      <p class="hint page-intro">Названия видны в операциях и списках. При удалении категории её записи переносятся в «Прочие».</p>
+      <section class="card">
+        <h2>Расходы</h2>
+        ${rows(0)}
+      </section>
+      <section class="card">
+        <h2>Доходы</h2>
+        ${rows(1)}
+      </section>
+      <button type="button" class="btn primary full" data-action="add-category">＋ Добавить категорию</button>
+    </div>`;
+}
+
+function openCategoryEditor(code) {
+  const data = state.store.data;
+  const existing = code
+    ? (data.categories || []).find(c => c.code === code && Number(c.deleted || 0) !== 1)
+    : null;
+  if (code && !existing) {
+    toast('Категория не найдена', true);
+    return;
+  }
+  const usage = existing ? categoryUsage(existing.code) : { operations: 0, recurring: 0 };
+  const locked = existing ? (isFallbackCategory(existing.code) || usage.operations + usage.recurring > 0) : false;
+  state.editor = {
+    type: 'category',
+    code: existing ? existing.code : '',
+    name: existing ? existing.name : '',
+    kind: existing ? (Number(existing.kind) === 1 ? 1 : 0) : 0,
+    usage,
+    fallback: existing ? isFallbackCategory(existing.code) : false,
+    existing: !!existing
+  };
+
+  let hint;
+  if (!existing) {
+    hint = 'Название будет отображаться в операциях и списках.';
+  } else if (state.editor.fallback) {
+    hint = 'Базовая категория: её можно переименовать, но нельзя удалить или сменить тип.';
+  } else if (usage.operations + usage.recurring > 0) {
+    hint = 'Используется: операций — ' + usage.operations + ', повторяющихся — ' + usage.recurring +
+      '. Переименовать можно; тип менять нельзя. При удалении записи перенесутся в «' +
+      fallbackCategoryName(state.editor.kind) + '».';
+  } else {
+    hint = 'Категорию можно переименовать или сменить тип.';
+  }
+
+  showModal(existing ? 'Категория' : 'Новая категория', `
+    <div class="form">
+      <label class="field"><span>Название</span><input id="catName" class="input" type="text" maxlength="60" autocomplete="off" value="${esc(state.editor.name)}"></label>
+      <div class="field"><span>Тип</span>${categoryKindChips(state.editor.kind, locked)}</div>
+      <p class="hint">${esc(hint)}</p>
+      <div class="form-actions">
+        ${existing && !state.editor.fallback ? '<button type="button" class="btn ghost danger-text" data-action="delete-category">Удалить</button>' : ''}
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" data-action="close-modal">Отмена</button>
+        <button type="button" class="btn primary" data-action="save-category">Сохранить</button>
+      </div>
+    </div>`);
+}
+
+function updateCategoryKindUi() {
+  if (!state.editor || state.editor.type !== 'category') return;
+  document.querySelectorAll('[data-action="category-kind"]').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.kind) === state.editor.kind);
+  });
+}
+
+function saveCategory() {
+  const editor = state.editor;
+  if (!editor || editor.type !== 'category') return;
+  const input = $('catName');
+  const name = input ? input.value.trim() : '';
+  if (!name) {
+    toast('Введите название', true);
+    return;
+  }
+  const data = state.store.data;
+  const duplicate = categoryList(data).some(c =>
+    c.code !== editor.code && Number(c.kind) === editor.kind &&
+    String(c.name || '').toLowerCase() === name.toLowerCase());
+  if (duplicate) {
+    toast('Категория с таким названием уже есть', true);
+    return;
+  }
+
+  const now = Date.now();
+  if (editor.existing) {
+    const category = (data.categories || []).find(c => c.code === editor.code);
+    if (!category) {
+      toast('Категория не найдена', true);
+      closeModal();
+      return;
+    }
+    if (Number(category.kind) !== editor.kind) {
+      if (categoryKindLocked(editor)) {
+        toast('Тип этой категории менять нельзя', true);
+        return;
+      }
+      category.kind = editor.kind;
+    }
+    category.name = name;
+    category.updatedAt = now;
+    if (Number(category.deleted || 0) !== 0) category.deleted = 0;
+  } else {
+    if (!Array.isArray(data.categories)) data.categories = [];
+    data.categories.push({
+      code: newCategoryCode(),
+      name,
+      kind: editor.kind,
+      updatedAt: now,
+      deleted: 0
+    });
+  }
+  state.store.save();
+  closeModal();
+  render();
+  toast('Категория сохранена');
+}
+
+async function deleteCategory() {
+  const editor = state.editor;
+  if (!editor || editor.type !== 'category' || !editor.existing) return;
+  const data = state.store.data;
+  const category = (data.categories || []).find(c => c.code === editor.code);
+  if (!category) return;
+  if (isFallbackCategory(category.code)) {
+    toast('Базовую категорию удалить нельзя', true);
+    return;
+  }
+
+  const usage = categoryUsage(category.code);
+  let message = 'Удалить категорию «' + category.name + '»?';
+  if (usage.operations + usage.recurring > 0) {
+    message += '\n\nЗаписи будут перенесены в «' + fallbackCategoryName(category.kind) +
+      '»: операций — ' + usage.operations + ', повторяющихся — ' + usage.recurring + '.';
+  }
+  if (!(await confirmDialog(message))) return;
+
+  const now = Date.now();
+  for (const operation of data.operations || []) {
+    if (operation.category !== category.code) continue;
+    operation.category = ensureFallbackCategory(operation.kind).code;
+    operation.updatedAt = now;
+  }
+  for (const recurring of data.recurring || []) {
+    if (recurring.category !== category.code) continue;
+    recurring.category = ensureFallbackCategory(recurring.kind).code;
+    recurring.updatedAt = now;
+  }
+  category.deleted = 1;
+  category.updatedAt = now;
+  state.store.save();
+  closeModal();
+  render();
+  toast('Категория удалена');
 }
 
 /* ------------------------------------------------------------------ */
@@ -1147,6 +1411,9 @@ async function handleAction(action, el) {
     case 'open-settings':
       openPage('settings');
       break;
+    case 'open-categories':
+      openPage('categories');
+      break;
     case 'open-recurring':
       openPage('recurring');
       break;
@@ -1197,6 +1464,27 @@ async function handleAction(action, el) {
       break;
     case 'edit-recurring':
       openRecurringEditor(el.dataset.id);
+      break;
+    case 'edit-category':
+      openCategoryEditor(el.dataset.code);
+      break;
+    case 'add-category':
+      openCategoryEditor(null);
+      break;
+    case 'category-kind':
+      if (!state.editor || state.editor.type !== 'category') break;
+      if (categoryKindLocked(state.editor)) {
+        toast('Тип этой категории менять нельзя', true);
+        break;
+      }
+      state.editor.kind = Number(el.dataset.kind) === 1 ? 1 : 0;
+      updateCategoryKindUi();
+      break;
+    case 'save-category':
+      saveCategory();
+      break;
+    case 'delete-category':
+      await deleteCategory();
       break;
     case 'add-recurring':
       openRecurringEditor(null);
