@@ -1,4 +1,4 @@
-﻿import * as D from './dates.js';
+import * as D from './dates.js';
 import { formatMoney, formatSigned, parseAmount } from './money.js';
 import { categoryName, categoryColor, categoriesForKind, DEFAULT_CATEGORIES } from './categories.js';
 import { Store } from './store.js';
@@ -6,7 +6,7 @@ import { loadSettings, updateSettings } from './settings.js';
 import {
   getToken, setToken, clearToken, takeOAuthError, takeOAuthReturn, markOAuthReturn
 } from './auth.js';
-import { buildAuthUrl } from './config.js';
+import { buildAuthUrl, UPLOAD_PROXY } from './config.js';
 import { syncStore } from './sync.js';
 import { exportToExcel } from './excel.js';
 
@@ -455,6 +455,8 @@ function settingsPageHtml() {
           <button type="button" class="btn secondary" data-action="sync" ${connected ? '' : 'disabled'}>Синхронизировать</button>
           ${connected ? '<button type="button" class="btn ghost" data-action="logout-yandex">Отключить</button>' : ''}
         </div>
+        <button type="button" class="btn ghost" data-action="diagnose-network">Диагностика сети</button>
+        <pre id="diagOut" class="hint" style="white-space:pre-wrap;word-break:break-word"></pre>
         <p class="hint">Приложение работает только с папкой приложения на Диске. Остальные файлы ему недоступны. Сервер не используется.</p>
       </section>
 
@@ -966,6 +968,39 @@ function exportExcel() {
   }
 }
 
+async function probeNetwork(label, url, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const resp = await fetch(url, { cache: 'no-store', ...options, signal: controller.signal });
+    return label + ': ' + resp.status + ' (' + resp.type + ')';
+  } catch (e) {
+    return label + ': ошибка ' + (e && e.name ? e.name : '?') + ' — ' + (e && e.message ? e.message : '');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function diagnoseNetwork() {
+  const out = $('diagOut');
+  if (!out) return;
+  const workerBase = UPLOAD_PROXY.replace(/\/upload$/, '');
+  const tg = state.tg;
+  out.textContent = 'Проверяю…';
+  const lines = [
+    'origin: ' + location.origin,
+    'platform: ' + (tg && tg.platform ? tg.platform : '?') + ', webview: ' + (tg && tg.version ? tg.version : '?'),
+    'online: ' + (navigator.onLine ? 'да' : 'нет'),
+    'userAgent: ' + navigator.userAgent
+  ];
+  lines.push(await probeNetwork('worker no-cors', workerBase + '/health', { mode: 'no-cors' }));
+  lines.push(await probeNetwork('worker cors', workerBase + '/health'));
+  lines.push(await probeNetwork('cloudflare no-cors', 'https://www.cloudflare.com/', { mode: 'no-cors' }));
+  lines.push(await probeNetwork('yandex api no-cors', 'https://cloud-api.yandex.net/v1/disk/', { mode: 'no-cors' }));
+  lines.push(await probeNetwork('github pages', 'https://plekhov2.github.io/plusminus/config.js'));
+  out.textContent = lines.join('\n');
+}
+
 /* ------------------------------------------------------------------ */
 /*  Действия                                                           */
 /* ------------------------------------------------------------------ */
@@ -1012,6 +1047,9 @@ async function handleAction(action, el) {
       break;
     case 'export-excel':
       exportExcel();
+      break;
+    case 'diagnose-network':
+      await diagnoseNetwork();
       break;
     case 'add-current':
       if (state.tab === 'savings') openSavingsEditor(null);
