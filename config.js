@@ -3,7 +3,8 @@ export const OAUTH_URL = 'https://oauth.yandex.ru/authorize';
 export const OAUTH_REDIRECT = new URL('oauth.html', new URL('./', document.baseURI)).href;
 export const SYNC_PATH = 'app:/plusminus.json';
 // Загрузка в Яндекс.Диск из браузера блокируется API (Origin), поэтому
-// upload идёт через небольшой Worker, который делает серверный запрос.
+// upload/download идут через небольшую облачную функцию Яндекс Облака,
+// которая делает серверный запрос к API Диска.
 export const UPLOAD_PROXY = 'https://functions.yandexcloud.net/d4eeim6tpbpuruskulr5?action=upload';
 export const DOWNLOAD_PROXY = 'https://functions.yandexcloud.net/d4eeim6tpbpuruskulr5?action=download';
 
