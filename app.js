@@ -22,6 +22,7 @@ const state = {
   editor: null,
   modal: null,
   syncing: false,
+  lastError: '',
   renderKey: '',
   pageKey: ''
 };
@@ -49,7 +50,7 @@ function toast(message, error = false) {
   el.classList.toggle('error', error);
   el.classList.remove('hidden');
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+  toastTimer = setTimeout(() => el.classList.add('hidden'), error ? 7000 : 3200);
 }
 
 function emptyState(text) {
@@ -448,6 +449,7 @@ function settingsPageHtml() {
           <span class="${connected ? 'green' : 'muted'}">${connected ? 'Подключено' : 'Не подключено'}</span>
         </div>
         <div class="muted small">${last ? 'Последняя синхронизация: ' + formatDateTime(last) : 'Синхронизация ещё не выполнялась'}</div>
+        ${state.lastError ? `<div class="hint red">Ошибка синхронизации: ${esc(state.lastError)}</div>` : ''}
         <div class="button-row">
           <button type="button" class="btn ${connected ? 'secondary' : 'primary'}" data-action="login-yandex">${connected ? 'Войти заново' : 'Войти в Яндекс'}</button>
           <button type="button" class="btn secondary" data-action="sync" ${connected ? '' : 'disabled'}>Синхронизировать</button>
@@ -911,14 +913,17 @@ async function performSync(auto = false) {
   try {
     await syncStore(state.store, token, state.month);
     state.settings = updateSettings({ lastSync: Date.now() });
+    state.lastError = '';
     toast(auto ? 'Яндекс подключён, данные синхронизированы' : 'Синхронизировано');
   } catch (e) {
     const status = e && e.status;
+    const message = e && e.message ? e.message : 'Не удалось синхронизировать';
+    state.lastError = message;
     if (status === 401 || status === 403) {
       clearToken();
       toast('Яндекс просит войти заново', true);
     } else {
-      toast(e && e.message ? e.message : 'Не удалось синхронизировать', true);
+      toast(message, true);
     }
   } finally {
     setSyncBusy(false);
@@ -934,6 +939,7 @@ function loginYandex() {
 async function logoutYandex() {
   if (!(await confirmDialog('Отключить Яндекс на этом устройстве? Локальные данные останутся.'))) return;
   clearToken();
+  state.lastError = '';
   state.settings = updateSettings({ lastSync: 0 });
   toast('Яндекс отключён');
   render();

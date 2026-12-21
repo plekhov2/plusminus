@@ -19,16 +19,16 @@ function authHeaders(token, extra) {
   };
 }
 
-async function fetchTimed(url, options) {
+async function fetchTimed(url, options, step) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (e) {
     if (e && e.name === 'AbortError') {
-      throw new SyncError(0, 'Яндекс.Диск не ответил вовремя');
+      throw new SyncError(0, 'Яндекс.Диск не ответил вовремя (' + step + ')');
     }
-    throw new SyncError(0, 'Нет связи с Яндекс.Диском. Проверьте интернет.');
+    throw new SyncError(0, 'Сетевая ошибка (' + step + '): ' + (e && e.message ? e.message : 'fetch failed'));
   } finally {
     clearTimeout(timer);
   }
@@ -49,8 +49,8 @@ async function readError(resp) {
   }
 }
 
-async function apiJson(url, token) {
-  const resp = await fetchTimed(url, { headers: authHeaders(token) });
+async function apiJson(url, token, step) {
+  const resp = await fetchTimed(url, { headers: authHeaders(token) }, step);
   if (resp.status === 404) return null;
   if (!resp.ok) {
     const detail = await readError(resp);
@@ -60,11 +60,11 @@ async function apiJson(url, token) {
 }
 
 export async function downloadRemote(token) {
-  const meta = await apiJson(API + '/download?path=' + encodeURIComponent(SYNC_PATH), token);
+  const meta = await apiJson(API + '/download?path=' + encodeURIComponent(SYNC_PATH), token, 'download API');
   if (!meta) return null;
   if (!meta.href) throw new SyncError(0, 'Яндекс.Диск не вернул ссылку на скачивание');
 
-  const resp = await fetchTimed(meta.href, { headers: authHeaders(token) });
+  const resp = await fetchTimed(meta.href, { headers: authHeaders(token) }, 'download file');
   if (resp.status === 404) return null;
   if (!resp.ok) {
     const detail = await readError(resp);
@@ -76,7 +76,7 @@ export async function downloadRemote(token) {
 export async function uploadRemote(token, content) {
   const meta = await apiJson(
     API + '/upload?path=' + encodeURIComponent(SYNC_PATH) + '&overwrite=true',
-    token
+    token, 'upload API'
   );
   if (!meta || !meta.href) {
     throw new SyncError(404, 'Папка приложения на Яндекс.Диске недоступна');
@@ -86,7 +86,7 @@ export async function uploadRemote(token, content) {
     method: 'PUT',
     headers: authHeaders(token, { 'Content-Type': 'application/json' }),
     body: content
-  });
+  }, 'upload file');
   if (!resp.ok) {
     const detail = await readError(resp);
     throw new SyncError(resp.status, 'Не удалось загрузить файл на Диск' + (detail ? ': ' + detail : ''));
