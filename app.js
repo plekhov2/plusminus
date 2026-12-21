@@ -6,7 +6,7 @@ import { loadSettings, updateSettings } from './settings.js';
 import {
   getToken, setToken, clearToken, takeOAuthError, takeOAuthReturn, markOAuthReturn
 } from './auth.js';
-import { buildAuthUrl, UPLOAD_PROXY } from './config.js';
+import { buildAuthUrl } from './config.js';
 import { syncStore } from './sync.js';
 import { exportToExcel } from './excel.js';
 
@@ -455,9 +455,7 @@ function settingsPageHtml() {
           <button type="button" class="btn secondary" data-action="sync" ${connected ? '' : 'disabled'}>Синхронизировать</button>
           ${connected ? '<button type="button" class="btn ghost" data-action="logout-yandex">Отключить</button>' : ''}
         </div>
-        <button type="button" class="btn ghost" data-action="diagnose-network">Диагностика сети</button>
-        <pre id="diagOut" class="hint" style="white-space:pre-wrap;word-break:break-word"></pre>
-        <p class="hint">Приложение работает только с папкой приложения на Диске. Остальные файлы ему недоступны. Сервер не используется.</p>
+        <p class="hint">Приложение работает только с папкой приложения на Диске. Остальные файлы ему недоступны. Загрузка и скачивание идут через облачную функцию Яндекс Облака; данные хранятся только в вашем Яндекс.Диске.</p>
       </section>
 
       <section class="card">
@@ -968,55 +966,6 @@ function exportExcel() {
   }
 }
 
-async function probeNetwork(label, url, options, timeoutMs = 10000) {
-  const started = performance.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const resp = await fetch(url, { cache: 'no-store', ...options, signal: controller.signal });
-    const ms = Math.round(performance.now() - started);
-    return label + ': ' + resp.status + ' (' + resp.type + '), ' + ms + ' мс';
-  } catch (e) {
-    const ms = Math.round(performance.now() - started);
-    return label + ': ошибка ' + (e && e.name ? e.name : '?') + ' — ' + (e && e.message ? e.message : '') + ', ' + ms + ' мс';
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function diagnoseNetwork() {
-  const out = $('diagOut');
-  if (!out) return;
-  const proxyBase = UPLOAD_PROXY.replace(/\?.*$/, '');
-  const healthUrl = proxyBase + '?action=health';
-  const tg = state.tg;
-  out.textContent = 'Проверяю… (может занять до 30 секунд)';
-  const results = await Promise.all([
-    probeNetwork('function no-cors', healthUrl, { mode: 'no-cors' }, 30000),
-    probeNetwork('function cors', healthUrl, {}, 30000),
-    probeNetwork('workers.dev root no-cors', 'https://workers.dev/', { mode: 'no-cors' }, 15000),
-    probeNetwork('web.dev no-cors', 'https://web.dev/', { mode: 'no-cors' }, 10000),
-    probeNetwork('letsencrypt no-cors', 'https://letsencrypt.org/', { mode: 'no-cors' }, 10000),
-    probeNetwork('vercel no-cors', 'https://vercel.app/', { mode: 'no-cors' }, 10000),
-    probeNetwork('netlify no-cors', 'https://www.netlify.app/', { mode: 'no-cors' }, 10000),
-    probeNetwork('onrender no-cors', 'https://onrender.com/', { mode: 'no-cors' }, 10000),
-    probeNetwork('yandexcloud no-cors', 'https://functions.yandexcloud.net/', { mode: 'no-cors' }, 10000),
-    probeNetwork('script.google no-cors', 'https://script.google.com/', { mode: 'no-cors' }, 10000),
-    probeNetwork('telegram api no-cors', 'https://api.telegram.org/', { mode: 'no-cors' }, 10000),
-    probeNetwork('cloudflare no-cors', 'https://www.cloudflare.com/', { mode: 'no-cors' }, 10000),
-    probeNetwork('yandex api no-cors', 'https://cloud-api.yandex.net/v1/disk/', { mode: 'no-cors' }, 10000),
-    probeNetwork('github pages', 'https://plekhov2.github.io/plusminus/config.js', {}, 10000)
-  ]);
-  const lines = [
-    'origin: ' + location.origin,
-    'platform: ' + (tg && tg.platform ? tg.platform : '?') + ', webview: ' + (tg && tg.version ? tg.version : '?'),
-    'online: ' + (navigator.onLine ? 'да' : 'нет'),
-    'userAgent: ' + navigator.userAgent,
-    ...results
-  ];
-  out.textContent = lines.join('\n');
-}
-
 /* ------------------------------------------------------------------ */
 /*  Действия                                                           */
 /* ------------------------------------------------------------------ */
@@ -1063,9 +1012,6 @@ async function handleAction(action, el) {
       break;
     case 'export-excel':
       exportExcel();
-      break;
-    case 'diagnose-network':
-      await diagnoseNetwork();
       break;
     case 'add-current':
       if (state.tab === 'savings') openSavingsEditor(null);
