@@ -2,6 +2,9 @@ export const CLIENT_ID = '1fc57a6763b14524bf41f766037f5947';
 export const OAUTH_URL = 'https://oauth.yandex.ru/authorize';
 export const OAUTH_REDIRECT = new URL('oauth.html', new URL('./', document.baseURI)).href;
 export const SYNC_PATH = 'app:/plusminus.json';
+// Загрузка в Яндекс.Диск из браузера блокируется API (Origin), поэтому
+// upload идёт через небольшой Worker, который делает серверный запрос.
+export const UPLOAD_PROXY = 'https://plusminus-sync.plekhov2.workers.dev/upload';
 
 export function buildAuthUrl() {
   const params = new URLSearchParams({
