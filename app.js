@@ -968,14 +968,17 @@ function exportExcel() {
   }
 }
 
-async function probeNetwork(label, url, options) {
+async function probeNetwork(label, url, options, timeoutMs = 10000) {
+  const started = performance.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(url, { cache: 'no-store', ...options, signal: controller.signal });
-    return label + ': ' + resp.status + ' (' + resp.type + ')';
+    const ms = Math.round(performance.now() - started);
+    return label + ': ' + resp.status + ' (' + resp.type + '), ' + ms + ' мс';
   } catch (e) {
-    return label + ': ошибка ' + (e && e.name ? e.name : '?') + ' — ' + (e && e.message ? e.message : '');
+    const ms = Math.round(performance.now() - started);
+    return label + ': ошибка ' + (e && e.name ? e.name : '?') + ' — ' + (e && e.message ? e.message : '') + ', ' + ms + ' мс';
   } finally {
     clearTimeout(timer);
   }
@@ -986,18 +989,22 @@ async function diagnoseNetwork() {
   if (!out) return;
   const workerBase = UPLOAD_PROXY.replace(/\/upload$/, '');
   const tg = state.tg;
-  out.textContent = 'Проверяю…';
+  out.textContent = 'Проверяю… (может занять до 30 секунд)';
+  const results = await Promise.all([
+    probeNetwork('worker no-cors', workerBase + '/health', { mode: 'no-cors' }, 30000),
+    probeNetwork('worker cors', workerBase + '/health', {}, 30000),
+    probeNetwork('workers.dev root no-cors', 'https://workers.dev/', { mode: 'no-cors' }, 15000),
+    probeNetwork('cloudflare no-cors', 'https://www.cloudflare.com/', { mode: 'no-cors' }, 10000),
+    probeNetwork('yandex api no-cors', 'https://cloud-api.yandex.net/v1/disk/', { mode: 'no-cors' }, 10000),
+    probeNetwork('github pages', 'https://plekhov2.github.io/plusminus/config.js', {}, 10000)
+  ]);
   const lines = [
     'origin: ' + location.origin,
     'platform: ' + (tg && tg.platform ? tg.platform : '?') + ', webview: ' + (tg && tg.version ? tg.version : '?'),
     'online: ' + (navigator.onLine ? 'да' : 'нет'),
-    'userAgent: ' + navigator.userAgent
+    'userAgent: ' + navigator.userAgent,
+    ...results
   ];
-  lines.push(await probeNetwork('worker no-cors', workerBase + '/health', { mode: 'no-cors' }));
-  lines.push(await probeNetwork('worker cors', workerBase + '/health'));
-  lines.push(await probeNetwork('cloudflare no-cors', 'https://www.cloudflare.com/', { mode: 'no-cors' }));
-  lines.push(await probeNetwork('yandex api no-cors', 'https://cloud-api.yandex.net/v1/disk/', { mode: 'no-cors' }));
-  lines.push(await probeNetwork('github pages', 'https://plekhov2.github.io/plusminus/config.js'));
   out.textContent = lines.join('\n');
 }
 
