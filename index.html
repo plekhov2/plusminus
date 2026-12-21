@@ -1,0 +1,101 @@
+﻿<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1220">
+  <meta name="color-scheme" content="light dark">
+  <title>Плюс-Минус</title>
+  <link rel="icon" href="logo.png">
+  <script>
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('pm.settings.v1') || '{}');
+        var dark = s.theme === 'dark';
+        if (s.theme !== 'light' && s.theme !== 'dark') {
+          dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        }
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) {
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="loading" class="loading">Загрузка…</div>
+
+  <div id="mainShell" class="shell hidden">
+    <header class="topbar">
+      <div class="brand">
+        <img class="logo" src="logo.png" alt="">
+        <div class="brand-text">
+          <div class="brand-title">Плюс-Минус</div>
+          <div class="brand-sub">доходы и накопления</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" data-action="sync" id="syncBtn" aria-label="Синхронизировать" title="Синхронизировать">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M7.5 18.5a4.5 4.5 0 0 1-.8-8.93A6 6 0 0 1 18.4 10a4.2 4.2 0 0 1 .1 8.4z"/>
+            <path d="M9 14.5h6"/>
+          </svg>
+          <span class="sync-dot" id="syncDot"></span>
+        </button>
+        <button type="button" class="icon-btn" data-action="open-settings" aria-label="Настройки" title="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2"/>
+            <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 8.98 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.62 15a1.7 1.7 0 0 0-1.54-1.03H3v-4h.08A1.7 1.7 0 0 0 4.6 8.98a1.7 1.7 0 0 0-.34-1.87l-.06-.06L7.03 4.22l.06.06A1.7 1.7 0 0 0 8.96 4.62 1.7 1.7 0 0 0 10 3.08V3h4v.08a1.7 1.7 0 0 0 1.03 1.54 1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.38 9a1.7 1.7 0 0 0 1.54 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="monthbar">
+      <button type="button" class="icon-btn small" data-action="prev-month" aria-label="Предыдущий месяц">‹</button>
+      <button type="button" class="month-title" id="monthTitle" data-action="current-month" title="Текущий месяц">—</button>
+      <button type="button" class="icon-btn small" data-action="next-month" aria-label="Следующий месяц">›</button>
+    </div>
+
+    <main id="view" class="content" aria-live="polite"></main>
+
+    <nav class="bottom-nav" id="bottomNav" aria-label="Разделы">
+      <button type="button" class="nav-btn active" data-action="set-tab" data-tab="month">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="5" width="18" height="16" rx="3"/>
+          <path d="M8 3v4M16 3v4M3 10h18"/>
+          <path d="M8 14h.01M12 14h.01M16 14h.01M8 17.5h.01M12 17.5h.01"/>
+        </svg>
+        <span>Месяц</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="set-tab" data-tab="ops">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M8 6h13M8 12h13M8 18h13"/>
+          <circle cx="3.5" cy="6" r="1"/>
+          <circle cx="3.5" cy="12" r="1"/>
+          <circle cx="3.5" cy="18" r="1"/>
+        </svg>
+        <span>Операции</span>
+      </button>
+      <button type="button" class="nav-btn" data-action="set-tab" data-tab="savings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h11A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z"/>
+          <path d="M4 10h16M15.5 14.5h1.5"/>
+          <path d="M7 6V5a2 2 0 0 1 2-2h6"/>
+        </svg>
+        <span>Копилка</span>
+      </button>
+    </nav>
+
+    <button type="button" id="fab" class="fab" data-action="add-current" aria-label="Добавить">＋</button>
+  </div>
+
+  <div id="pageOverlay" class="page hidden"></div>
+  <div id="modalOverlay" class="modal hidden"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="telegram-web-app.js"></script>
+  <script src="xlsx.full.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
