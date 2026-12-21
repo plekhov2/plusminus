@@ -7,6 +7,7 @@ export const SYNC_PATH = 'app:/plusminus.json';
 // которая делает серверный запрос к API Диска.
 export const UPLOAD_PROXY = 'https://functions.yandexcloud.net/d4eeim6tpbpuruskulr5?action=upload';
 export const DOWNLOAD_PROXY = 'https://functions.yandexcloud.net/d4eeim6tpbpuruskulr5?action=download';
+export const BOT_PROXY = 'https://functions.yandexcloud.net/d4eeim6tpbpuruskulr5';
 
 export function buildAuthUrl() {
   const params = new URLSearchParams({
